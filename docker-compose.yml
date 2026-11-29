@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # All optional. Without keys the app uses browser speech and its built-in Hindi rules.
+      - WISPR_API_KEY=${WISPR_API_KEY:-}
+      - WISPR_LANGUAGE=${WISPR_LANGUAGE:-hi}
+      - WISPR_TRANSPORT=${WISPR_TRANSPORT:-ws}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-5-5}
+    volumes:
+      - sabha-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  sabha-data:

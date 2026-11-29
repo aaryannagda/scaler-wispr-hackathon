@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>सभा साक्षी · Sabha Saakshi</title>
+  <meta name="description" content="Voice-first gram sabha recorder: listens to a village meeting in Hindi, catches decisions, reads them back for approval by voice, and answers villagers by phone.">
+  <meta name="theme-color" content="#0f6b4f">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f6b4f'/%3E%3Ctext x='32' y='45' font-size='36' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand" aria-label="Sabha Saakshi home">
+      <span class="logo" aria-hidden="true">स</span>
+      <span class="brand-text"><b>सभा साक्षी</b><small>Sabha Saakshi</small></span>
+    </a>
+    <nav class="topnav">
+      <a href="#/" data-nav="home">होम <small>Home</small></a>
+      <a href="#/phone" data-nav="phone">📞 फ़ोन लाइन <small>Phone line</small></a>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p style="padding:24px">Sabha Saakshi needs JavaScript.</p></noscript>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
