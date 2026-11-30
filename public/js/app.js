@@ -103,19 +103,39 @@ function handleSpeechError(err) {
   if (map[err]) addBanner('speech', map[err], err === 'network' ? 'warn' : 'bad');
 }
 
+// Short status badges; the "How it works" screen explains each engine in full.
 function sttBadge() {
   if (ear instanceof WisprEar && !ear.dead) {
-    return `<span class="badge good" title="Speech-to-text by Wispr Flow, browser speech as fallback">🎙 ${esc(ear.label())} · ${esc(state.stt.language.join(', '))}</span>`;
+    return `<span class="badge good" title="Speech-to-text by Wispr Flow (${esc(state.stt.language.join(', '))}), browser speech as fallback">🎙 ${esc(ear.label())}</span>`;
   }
-  if (ear instanceof WisprEar) return '<span class="badge warn" title="Wispr Flow failed; using browser speech">🎙 Wispr unavailable · browser speech</span>';
-  if (ear) return '<span class="badge warn" title="Set WISPR_API_KEY to use Wispr Flow">🎙 Wispr key not set · browser speech (hi-IN)</span>';
-  return '<span class="badge bad">🎙 No speech recognition · open in Chrome or Edge</span>';
+  if (ear instanceof WisprEar) return '<span class="badge warn" title="Wispr Flow failed, so the browser’s speech recognition is listening">🎙 Wispr unavailable</span>';
+  if (ear) return '<span class="badge warn" title="Listening with the browser’s speech recognition (hi-IN). Set WISPR_API_KEY to use Wispr Flow.">🎙 Wispr key not set</span>';
+  return '<span class="badge bad" title="Open in Chrome or Edge, or type instead">🎙 No speech recognition</span>';
 }
 
 function aiBadge() {
   return state.ai.engine === 'claude'
-    ? `<span class="badge good" title="Decisions extracted by Claude, Hindi rules as fallback">🤖 Claude · ${esc(state.ai.model)}</span>`
-    : '<span class="badge warn" title="Set ANTHROPIC_API_KEY to use Claude">🤖 AI key not set · बिल्ट-इन हिंदी नियम</span>';
+    ? `<span class="badge good" title="Decisions found by ${esc(state.ai.model)}, Hindi rules as fallback">🤖 Claude</span>`
+    : '<span class="badge warn" title="Decisions are found by the built-in Hindi rules. Set ANTHROPIC_API_KEY to use Claude.">🤖 Claude key not set</span>';
+}
+
+async function fillVoiceBadge() {
+  await mouth.ready;
+  const vb = $('#voice-badge');
+  if (!vb) return;
+  const name = mouth.voiceName();
+  vb.className = `badge ${name ? 'good' : 'warn'}`;
+  vb.title = name ? `Hindi voice: ${name}` : 'No Hindi voice in this browser: Chrome or Edge recommended';
+  vb.textContent = name ? '🔊 हिंदी आवाज़' : '🔊 No Hindi voice';
+}
+
+async function newSabha(demo) {
+  try {
+    const s = await api('/api/sabhas', { method: 'POST', body: { demo } });
+    state.sabha = s;
+    state.pendingDemo = demo;
+    location.hash = `#/live/${s.id}`;
+  } catch { toast('सर्वर से जुड़ नहीं पाए · Could not reach the server'); }
 }
 
 /** Speak, pausing the meeting microphone so the app does not transcribe itself. */
@@ -141,6 +161,7 @@ async function route() {
     if (name === 'live' && id) { await loadSabha(id); return renderLive(); }
     if (name === 'minutes' && id) { await loadSabha(id); return renderMinutes(); }
     if (name === 'phone') return renderPhone();
+    if (name === 'how') return renderHow(id);
   } catch {
     toast('सभा नहीं मिली · Sabha not found');
     location.hash = '#/';
@@ -179,7 +200,7 @@ function mountDock({ chips = [], onText, onChip, onType, placeholder = 'जो �
       <button class="mic" id="mic" aria-label="Hold to speak · दबाकर बोलें">🎙</button>
       <div class="dock-hint" id="dock-hint"></div>
       <div class="chips" id="chips"></div>
-      <details class="typebox"><summary>⌨ टाइप करें <span class="en">Type instead of speaking</span></summary>
+      <details class="typebox"><summary>⌨ टाइप करें <span class="en">Type</span></summary>
         <form id="typeform"><input id="typein" placeholder="${esc(placeholder)}" autocomplete="off" lang="hi"><button class="btn primary">भेजें</button></form>
       </details>
     </div>`;
@@ -275,27 +296,18 @@ async function renderHome() {
     <section class="hero">
       <span class="place">ग्राम पंचायत ${esc(v.panchayat)} · ${esc(v.block)}, ${esc(v.district)}</span>
       <h1>सभा साक्षी</h1>
-      <div class="tag">Sabha Saakshi · the gram sabha's witness</div>
-      <p class="lead">सभा में जो बोला गया, वही रिकॉर्ड में जाए। ऐप सभा सुनता है, फ़ैसले ज़ोर से पढ़कर सभा से “हाँ” लेता है, और हर घर को फ़ोन पर बताता है।
-        <span class="en" style="display:block;margin-top:4px">Listens to the village meeting in Hindi, reads every decision back for a spoken “yes”, then tells every household by phone.</span></p>
+      <p class="lead">सभा में जो बोला गया, वही रिकॉर्ड में जाए। <span class="en">The gram sabha's spoken record.</span></p>
     </section>
-    <div class="status-row" id="status-row">
+    <div class="status-row">
       ${sttBadge()}
-      <span class="badge" id="voice-badge">🔊 आवाज़ लोड हो रही है…</span>
+      <span class="badge" id="voice-badge">🔊 …</span>
       ${aiBadge()}
+      <a class="more" href="#/how/engines">ⓘ <span class="en">Details</span></a>
     </div>
-    ${keyNotes()}
     <div class="actions">
-      <button class="big-card primary" data-act="new"><span class="ico">🎙</span><b>नई सभा शुरू करें</b><span class="en">Start a live sabha with your microphone</span></button>
-      <button class="big-card" data-act="demo"><span class="ico">▶</span><b>डेमो सभा</b><span class="en">A 1-minute scripted meeting plays aloud; then you approve decisions by voice</span></button>
-      <button class="big-card" data-act="phone"><span class="ico">📞</span><b>गाँव वालों की फ़ोन लाइन</b><span class="en">Call in and ask “मेरे आवास का क्या हुआ?”</span></button>
-    </div>
-    <h2 class="section">कैसे काम करता है <small>How it works</small></h2>
-    <div class="steps">
-      <div class="card step"><span class="n">1</span><b>“सभा शुरू”</b>सरपंच माइक दबाकर बोलते हैं। ऐप घोषणा करता है कि सभा रिकॉर्ड हो रही है। <div class="en">Operator holds the mic and says “Sabha shuru”.</div></div>
-      <div class="card step"><span class="n">2</span><b>चुपचाप सुनना</b>बोली में हुई बातचीत लिखी जाती है; हर फ़ैसला पीला कार्ड बनता है। <div class="en">It transcribes dialect speech and turns decisions into draft cards, silently.</div></div>
-      <div class="card step"><span class="n">3</span><b>“फ़ैसले सुनाओ”</b>हर फ़ैसला ज़ोर से पढ़ा जाता है। सभा “हाँ”, “नहीं” या सुधार बोलती है। <div class="en">Each decision is read aloud; the sabha says yes, no, or corrects it by voice.</div></div>
-      <div class="card step"><span class="n">4</span><b>“गाँव को भेजो”</b>कार्यवाही बनती है, हर घर को फ़ोन पर सारांश जाता है, कोई भी कॉल करके पूछ सकता है। <div class="en">Minutes are produced, every household gets a voice call, anyone can call to ask.</div></div>
+      <button class="big-card primary" data-act="new"><span class="ico">🎙</span><b>नई सभा शुरू करें</b><span class="en">Start a live sabha</span></button>
+      <button class="big-card" data-act="demo"><span class="ico">▶</span><b>डेमो सभा</b><span class="en">1-minute sample meeting</span></button>
+      <button class="big-card" data-act="phone"><span class="ico">📞</span><b>फ़ोन लाइन</b><span class="en">Ask what was decided</span></button>
     </div>
     <h2 class="section">पिछली सभाएँ <small>Past sabhas</small></h2>
     <div class="past">
@@ -306,36 +318,181 @@ async function renderHome() {
           ${s.status === 'closed'
             ? `<a class="btn" href="#/minutes/${s.id}">📄 कार्यवाही <small>Minutes</small></a>`
             : `<a class="btn" href="#/live/${s.id}">▶ जारी रखें <small>Continue</small></a>`}
-        </div>`).join('') : '<div class="card empty">अभी कोई सभा नहीं। ऊपर “डेमो सभा” दबाकर शुरू करें। <div class="en">No meetings yet: try the demo.</div></div>'}
+        </div>`).join('') : '<div class="card empty">अभी कोई सभा नहीं। “डेमो सभा” से शुरू करें। <span class="en">No meetings yet.</span></div>'}
     </div>`;
 
-  view.querySelector('.actions').addEventListener('click', async (e) => {
+  view.querySelector('.actions').addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'phone') { location.hash = '#/phone'; return; }
-    if (act === 'new' || act === 'demo') {
-      try {
-        const s = await api('/api/sabhas', { method: 'POST', body: { demo: act === 'demo' } });
-        state.sabha = s;
-        state.pendingDemo = act === 'demo';
-        location.hash = `#/live/${s.id}`;
-      } catch { toast('सर्वर से जुड़ नहीं पाए · Could not reach the server'); }
-    }
+    if (act === 'phone') location.hash = '#/phone';
+    if (act === 'new' || act === 'demo') newSabha(act === 'demo');
   });
-
-  await mouth.ready;
-  const vb = $('#voice-badge');
-  if (vb) {
-    const name = mouth.voiceName();
-    vb.className = `badge ${name ? 'good' : 'warn'}`;
-    vb.textContent = name ? `🔊 हिंदी आवाज़: ${name}` : '🔊 हिंदी आवाज़ नहीं मिली · No Hindi voice: Chrome or Edge recommended';
-  }
+  fillVoiceBadge();
 }
 
-function keyNotes() {
-  const notes = [];
-  if (state.stt.engine !== 'wispr') notes.push('<b>Wispr key not set:</b> speech is recognised by the browser (Chrome/Edge). Add <code>WISPR_API_KEY</code> to listen with Wispr Flow, which gets the village names from a custom dictionary.');
-  if (state.ai.engine === 'rules') notes.push('<b>Claude key not set:</b> decisions are found by the built-in Hindi rules. Add <code>ANTHROPIC_API_KEY</code> to use Claude.');
-  return notes.length ? `<p class="note" style="margin-top:-8px">${notes.join('<br>')} Everything works without keys.</p>` : '';
+// ---------------------------------------------------------------- how it works
+
+const HOW_SECTIONS = [
+  ['flow', 'सभा का सफ़र', 'Flow'],
+  ['commands', 'बोलकर चलाएँ', 'Commands'],
+  ['cards', 'कार्ड के रंग', 'Cards'],
+  ['messy', 'मुश्किल हालात', 'Messy speech'],
+  ['engines', 'इंजन', 'Engines & keys'],
+  ['limits', 'सीमाएँ', 'Limits'],
+];
+
+const flowSteps = (panchayat) => [
+  { title: 'सभा शुरू', say: `सभा शुरू, ${panchayat}`, hi: 'ऐप घोषणा करता है कि सभा रिकॉर्ड हो रही है।', en: 'The operator holds the mic and starts the meeting. The app announces that it is recording, starts the timer and listens.' },
+  { title: 'चुपचाप सुनना', hi: 'बोली में हुई बातचीत लिखी जाती है, हर फ़ैसला एक पीला कार्ड बनता है।', en: 'It writes down Hindi and dialect speech, names speakers from “मैं … बोल रहा हूँ”, and turns each decision into a draft card with a soft chime. It never talks during the meeting.' },
+  { title: 'फ़ैसले सुनाओ', say: 'फ़ैसले सुनाओ', hi: 'हर फ़ैसला ज़ोर से पढ़ा जाता है, सभा बोलकर जवाब देती है।', en: 'Each decision is read aloud with its proposer. The sabha answers out loud, with no button. Unsure names are asked first: “A, या B?”' },
+  { title: 'सभा समाप्त', say: 'सभा समाप्त', hi: 'ऐप गिनती बोलता है और कार्यवाही खोलता है।', en: 'The app speaks the totals and opens the minutes, with the original words behind every decision. Print, save as PDF or share on WhatsApp.' },
+  { title: 'गाँव को भेजो', say: 'गाँव को भेजो', hi: 'हर घर को फ़ोन पर सारांश जाता है।', en: 'Every household gets a voice call with the approved decisions only.' },
+  { title: 'बाद में पूछना', say: 'मेरे आवास का क्या हुआ?', phone: true, hi: 'कोई भी गाँव वाला फ़ोन लाइन पर पूछ सकता है।', en: 'Any villager can call and ask. Answers come only from approved decisions.' },
+];
+
+const COMMANDS = [
+  {
+    hi: 'माइक दबाकर', en: 'Hold the mic',
+    rows: [['सभा शुरू', 'Start the meeting'], ['फ़ैसले सुनाओ', 'Read the decisions back'], ['सभा समाप्त', 'Close and open the minutes'], ['गाँव को भेजो', 'Call every household (from the minutes)']],
+    note: 'Commands work only while the mic is held, so chatter like “सभा खत्म करो” can’t end the meeting.',
+  },
+  {
+    hi: 'फ़ैसला सुनाते समय', en: 'During read-back, no need to hold',
+    rows: [['हाँ · सही है · हौ', 'Approve'], ['राम प्यारे नहीं, राम प्रसाद', 'Correct it, then hear it again'], ['यह फ़ैसला नहीं हुआ', 'Remove it (confirm with “हाँ”)'], ['बाद में', 'Keep it pending']],
+    note: 'If nobody answers twice, the decision stays pending.',
+  },
+  {
+    hi: 'फ़ोन लाइन पर', en: 'On the phone line',
+    rows: [['सुनाओ', 'Hear the full summary'], ['मैं कमला देवी बोल रही हूँ, मेरे आवास का क्या हुआ?', 'Hear decisions about that person'], ['पेंशन के बारे में बताओ', 'Hear decisions about a scheme'], ['धन्यवाद', 'End the call']],
+  },
+];
+
+const LEGEND = [
+  ['draft', 'पीला · ड्राफ़्ट', 'Draft', 'Heard in the meeting, not read back yet.'],
+  ['approved', 'हरा · मंज़ूर', 'Approved', 'The sabha said “हाँ”. Only these reach the household calls and phone answers.'],
+  ['removed', 'लाल · हटाया', 'Removed', 'The sabha said this was not decided.'],
+  ['pending', 'स्लेटी · बाकी', 'Pending', 'No clear answer yet. It is read back again next time.'],
+];
+
+const MESSY = [
+  ['🔊', 'शोर', 'Noise', 'Unclear lines (under 60% confidence) are shown grey and never create a decision. Many voices at once get “एक-एक करके बोलिए”.'],
+  ['🗣', 'बोली', 'Dialect', 'हौ / हव / हओ count as हाँ, नाहीं / नइ as नहीं, हमार as हमारा. Names are matched by sound, so long and short vowels, श/ष/स and व/ब fold together.'],
+  ['🔀', 'मिली-जुली भाषा', 'Mixed language', '“approve”, “pass”, “list”, “handpump repair” and romanised Hindi like “kamla devi ka naam jodo” are understood.'],
+  ['📋', 'ग़लत सुना नाम', 'Misheard names', 'Every name is matched to the village register. Unsure names are asked as “A, या B?”, and a name is never changed silently.'],
+  ['🤝', 'बँटा जवाब', 'Split answers', 'If “हाँ” and “नहीं” are heard together, the app asks the sarpanch to decide.'],
+  ['🤫', 'चुप्पी', 'Silence', 'The question is asked once more, then the decision stays pending.'],
+  ['📶', 'नेट नहीं', 'Offline', 'Everything is saved on the device. The same Hindi rules run in the browser and sync when the network returns.'],
+  ['⌨', 'माइक बंद', 'Mic blocked', 'Every voice step also has buttons and a type box, so the flow never gets stuck.'],
+];
+
+function engineRows() {
+  const wisprOn = ear instanceof WisprEar && !ear.dead;
+  return [
+    {
+      ico: '🎙', hi: 'सुनना', en: 'Speech-to-text', badge: sttBadge(),
+      text: `${wisprOn ? '<b>Wispr Flow is listening.</b> ' : ''}With <code>WISPR_API_KEY</code> set, Wispr Flow writes down the meeting, read-back answers and phone questions, and gets the village names as a custom dictionary so they are heard right. The key stays on the server; the browser only gets short-lived tokens. Without a key, or if Wispr fails, the browser’s own speech recognition listens (Chrome or Edge, hi-IN).`,
+    },
+    {
+      ico: '🔊', hi: 'बोलना', en: 'Voice', badge: '<span class="badge" id="voice-badge">🔊 …</span>',
+      text: 'The Hindi voice comes from the browser, best in Chrome or Edge. Everything the app says is also shown on screen.',
+    },
+    {
+      ico: '🤖', hi: 'फ़ैसले पहचानना', en: 'Finding decisions', badge: aiBadge(),
+      text: 'With <code>ANTHROPIC_API_KEY</code> set, Claude picks decisions out of messy speech. Without it, or on any error, the built-in Hindi rules do the job. The same rules run in the browser when the server can’t be reached.',
+    },
+  ];
+}
+
+function renderHow(section) {
+  state.screen = 'how';
+  const v = state.village;
+  const sayPill = (t, phone) => `<span class="say">${phone ? '📞' : '🎙'} “${esc(t)}”</span>`;
+  view.innerHTML = `
+    <section class="hero how-hero">
+      <h1>कैसे काम करता है</h1>
+      <p class="lead">ग्राम सभा के फ़ैसले बोलकर होते हैं, पर रिकॉर्ड बाद में किसी एक की याद से लिखा जाता है। सभा साक्षी बोली गई सभा को ही रिकॉर्ड बनाता है, और सभा का “हाँ” ही मंज़ूरी है।
+        <span class="en">Gram sabha decisions are spoken, but the record is written later from one person’s memory. Sabha Saakshi makes the spoken meeting the record, and the sabha’s spoken “yes” the approval.</span></p>
+      <div class="cta-row">
+        <button class="btn primary" data-act="demo">▶ डेमो सभा चलाएँ <small>Run the demo</small></button>
+        <a class="btn" href="#/phone">📞 फ़ोन लाइन <small>Phone line</small></a>
+      </div>
+    </section>
+    <nav class="jump" aria-label="Sections">${HOW_SECTIONS.map(([id, hi, en]) => `<button data-jump="${id}">${hi} <small>${en}</small></button>`).join('')}</nav>
+
+    <section class="how-sec" id="how-flow">
+      <h2 class="section">सभा का सफ़र <small>The flow, step by step</small></h2>
+      <ol class="flow">${flowSteps(v.panchayat).map((s, i) => `
+        <li class="card flow-step"><span class="n">${i + 1}</span>
+          <div><b>${esc(s.title)}</b>${s.say ? sayPill(s.say, s.phone) : '<span class="say quiet">🤫 कोई कमांड नहीं</span>'}
+            <p>${esc(s.hi)}</p><p class="en">${esc(s.en)}</p></div></li>`).join('')}
+      </ol>
+    </section>
+
+    <section class="how-sec" id="how-commands">
+      <h2 class="section">बोलकर चलाएँ <small>Voice commands</small></h2>
+      <div class="cmd-groups">${COMMANDS.map((g) => `
+        <div class="card cmd-group"><h3>${esc(g.hi)} <small>${esc(g.en)}</small></h3>
+          <dl>${g.rows.map(([cmd, what]) => `<div class="cmd"><dt>“${esc(cmd)}”</dt><dd>${esc(what)}</dd></div>`).join('')}</dl>
+          ${g.note ? `<p class="note">${esc(g.note)}</p>` : ''}</div>`).join('')}
+      </div>
+    </section>
+
+    <section class="how-sec" id="how-cards">
+      <h2 class="section">फ़ैसले के कार्ड <small>Reading the decision cards</small></h2>
+      <div class="card legend">
+        ${LEGEND.map(([cls, hi, en, text]) => `<div class="legend-item"><span class="swatch ${cls}"></span><div><b>${hi}</b> <small>${en}</small><p>${esc(text)}</p></div></div>`).join('')}
+        <div class="legend-item"><span class="chipname close">? राम प्यारे</span><div><b>नाम पक्का नहीं</b> <small>Unsure name</small><p>The app asks about it before reading the decision back. ✓ means the sabha confirmed it.</p></div></div>
+        <div class="legend-item"><span class="linkbtn">▶ मूल आवाज़</span><div><b>मूल आवाज़</b> <small>Original audio</small><p>Plays the moment in the meeting recording where the decision was said.</p></div></div>
+        <div class="legend-item"><span class="swatch seg-low"></span><div><b>धुंधली लाइन</b> <small>Faded transcript line</small><p>Heard unclearly. It stays in the transcript but is never used for a decision.</p></div></div>
+      </div>
+    </section>
+
+    <section class="how-sec" id="how-messy">
+      <h2 class="section">मुश्किल हालात <small>When speech gets messy</small></h2>
+      <div class="tips">${MESSY.map(([ico, hi, en, text]) => `
+        <div class="card tip"><span class="ico" aria-hidden="true">${ico}</span><b>${hi} <small>${en}</small></b><p>${esc(text)}</p></div>`).join('')}
+      </div>
+    </section>
+
+    <section class="how-sec" id="how-engines">
+      <h2 class="section">इंजन और API चाबियाँ <small>Engines and API keys</small></h2>
+      <div class="card engines">${engineRows().map((r) => `
+        <div class="engine"><span class="ico" aria-hidden="true">${r.ico}</span>
+          <div><div class="engine-head"><b>${r.hi} <small>${r.en}</small></b>${r.badge}</div><p>${r.text}</p></div></div>`).join('')}
+        <p class="engine-foot">बिना किसी चाबी के सब चलता है। <span class="en">Everything works without keys. To add them, copy <code>.env.example</code> to <code>.env</code>, fill in the keys and run <code>docker compose up</code> again.</span></p>
+      </div>
+    </section>
+
+    <section class="how-sec" id="how-limits">
+      <h2 class="section">इस प्रोटोटाइप में <small>What’s real in this prototype</small></h2>
+      <div class="limits">
+        <div class="card"><h3>✓ असली <small>Working now</small></h3><ul>
+          <li>Listening and writing down Hindi, dialect and Hinglish</li>
+          <li>Decision cards, voice read-back, corrections and approval</li>
+          <li>Minutes with original words, print, PDF and WhatsApp</li>
+          <li>Phone-line answers from approved decisions</li>
+          <li>An audio clip behind every decision</li></ul></div>
+        <div class="card"><h3>◌ नमूना <small>Simulated or sample</small></h3><ul>
+          <li>Household calls are simulated; no real calls are placed</li>
+          <li>The phone line runs in this browser; in production it is a number any basic phone can call</li>
+          <li>Village ${esc(v.panchayat)}, its register and phone numbers are sample data</li>
+          <li>No speaker separation: the speaker is the last person who introduced themselves</li>
+          <li>Browser speech recognition needs internet and is weaker on strong dialect, which is why every decision is read back</li></ul></div>
+        <div class="card"><h3>🔒 निजता <small>Privacy</small></h3><ul>
+          <li>The meeting recording stays on this device and is not uploaded to the server</li>
+          <li>Speech is sent only to the speech-to-text service (Wispr Flow, or the browser’s)</li>
+          <li>API keys stay on the server</li></ul></div>
+      </div>
+    </section>`;
+
+  view.querySelector('.cta-row').addEventListener('click', (e) => {
+    if (e.target.closest('[data-act="demo"]')) newSabha(true);
+  });
+  view.querySelector('.jump').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-jump]')?.dataset.jump;
+    if (id) document.getElementById(`how-${id}`)?.scrollIntoView({ behavior: 'smooth' });
+  });
+  if (section) document.getElementById(`how-${section}`)?.scrollIntoView();
+  fillVoiceBadge();
 }
 
 // ---------------------------------------------------------------- live sabha
@@ -591,8 +748,7 @@ function decisionCard(d) {
     ${names}
     <div class="meta"><span class="state">${STATUS[d.status] || d.status}</span>
       ${d.proposer ? `<span>प्रस्ताव: ${esc(d.proposer)}</span>` : ''}
-      <span>${d.engine === 'claude' ? '🤖 Claude' : '📏 नियम'}</span>
-      <button class="linkbtn" data-evidence="${d.id}">▶ मूल आवाज़ <small>original</small></button></div>
+      <button class="linkbtn" data-evidence="${d.id}">▶ मूल आवाज़</button></div>
   </article>`;
 }
 
@@ -994,19 +1150,18 @@ function renderMinutes() {
             <td>${esc(d.proposer || '—')}</td>
             <td><span class="st ${d.status}">${statusHi[d.status] || d.status}</span></td></tr>`).join('') : '<tr><td colspan="5" class="empty">कोई फ़ैसला दर्ज नहीं हुआ।</td></tr>'}
           </tbody></table></div>
-        <p class="attest">ऊपर के फ़ैसले सभा में ज़ोर से पढ़कर सुनाए गए। “मंज़ूर” फ़ैसलों पर सभा ने आवाज़ से “हाँ” कहा, और हर फ़ैसले के साथ उसका मूल वाक्य दर्ज है।
-          <br><small>Every decision was read aloud in the meeting. Approved ones were confirmed by voice, and each keeps the original words as evidence.</small></p>
-        <p class="note">सचिव के हस्ताक्षर ____________ &nbsp;&nbsp; सरपंच के हस्ताक्षर ____________ &nbsp;·&nbsp; eGramSwaraj पर अपलोड के लिए तैयार</p>
+        <p class="attest">ऊपर के फ़ैसले सभा में ज़ोर से पढ़कर सुनाए गए। “मंज़ूर” फ़ैसलों पर सभा ने आवाज़ से “हाँ” कहा, और हर फ़ैसले के साथ उसका मूल वाक्य दर्ज है।</p>
+        <p class="note">सचिव के हस्ताक्षर ____________ &nbsp;&nbsp; सरपंच के हस्ताक्षर ____________</p>
       </div>
       <div class="doc-actions">
-        <button class="btn primary" data-act="share">📞 गाँव को भेजो <small>Call every household</small></button>
-        <button class="btn" data-act="listen">🔊 सारांश सुनें <small>Hear what households hear</small></button>
-        <button class="btn" data-act="print">🖨 PDF / प्रिंट</button>
+        <button class="btn primary" data-act="share">📞 गाँव को भेजो <small>Call households</small></button>
+        <button class="btn" data-act="listen">🔊 सारांश सुनें <small>Hear summary</small></button>
+        <button class="btn" data-act="print">🖨 प्रिंट / PDF</button>
         <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(H.summaryText(s, v))}">💬 WhatsApp</a>
-        <a class="btn ghost" href="#/phone">☎ फ़ोन लाइन आज़माएँ <small>Try the villager line</small></a>
+        <a class="btn ghost" href="#/phone">☎ फ़ोन लाइन</a>
       </div>
       <div class="calls-section">
-        <h2 class="section">घरों को कॉल <small>Household calls (simulated in this prototype)</small></h2>
+        <h2 class="section">घरों को कॉल <small>Household calls · simulated</small></h2>
         <div class="calls" id="calls"></div>
       </div>
     </section>`;
@@ -1036,7 +1191,7 @@ function renderCalls() {
   };
   el.innerHTML = calls.length
     ? calls.map((c) => `<div class="call ${c.status}"><span class="st-ico">${meta[c.status][0]}</span><div><b>${esc(c.head)}</b><small>${esc(c.phone)} · ${meta[c.status][1]}</small></div></div>`).join('')
-    : '<div class="empty" style="grid-column:1/-1">अभी कोई कॉल नहीं भेजी गई। माइक दबाकर बोलें “गाँव को भेजो”। <span class="en">No calls yet.</span></div>';
+    : '<div class="empty" style="grid-column:1/-1">अभी कोई कॉल नहीं। माइक दबाकर बोलें “गाँव को भेजो”।</div>';
 }
 
 async function shareToVillage() {
@@ -1080,17 +1235,16 @@ function drawPhone() {
   if (!p || state.screen !== 'phone') return;
   const date = p.sabha ? H.formatDateHi(p.sabha.startedAt || p.sabha.createdAt) : null;
   const side = `
-    <div class="card" style="max-width:560px">
-      <h3 style="margin-bottom:8px">गाँव वालों की फ़ोन लाइन <small>Villager phone line</small></h3>
-      <p style="margin-top:0">कोई भी गाँव वाला, किसी भी फ़ोन से, इस नंबर पर कॉल करके पूछ सकता है। जवाब सिर्फ़ सभा के दर्ज फ़ैसलों से आता है।</p>
-      <p class="note">Anyone can call from any phone and ask. Answers come only from the recorded decisions. In this prototype the call runs in the browser; in production it is an IVR number.</p>
-      ${p.sabha ? `<p><b>आख़िरी सभा:</b> ${esc(date)} · ${p.sabha.decisions.filter((d) => d.status === 'approved').length} मंज़ूर फ़ैसले</p>` : '<div class="banner">अभी कोई सभा दर्ज नहीं है। पहले होम से “डेमो सभा” चलाइए। <span class="en">No sabha yet: run the demo first.</span></div>'}
-      <p><b>बोलकर देखें · Try saying:</b></p>
-      <ul>
+    <div class="card phone-side">
+      ${p.sabha
+        ? `<span class="badge">आख़िरी सभा · ${esc(date)} · ${p.sabha.decisions.filter((d) => d.status === 'approved').length} मंज़ूर</span>`
+        : '<div class="banner">अभी कोई सभा दर्ज नहीं। पहले “डेमो सभा” चलाइए। <span class="en">Run the demo first.</span></div>'}
+      <h3>बोलकर पूछें <small>Try asking</small></h3>
+      <ul class="try">
         <li>“मैं कमला देवी बोल रही हूँ, मेरे आवास का क्या हुआ?”</li>
         <li>“मेरा नाम मोहन लाल है, मेरे नाम पर क्या फ़ैसला हुआ?”</li>
         <li>“पेंशन के बारे में बताओ”</li>
-        <li>“सुनाओ” <span class="en">(hear the full summary)</span></li>
+        <li>“सुनाओ”</li>
       </ul>
     </div>`;
   let screen;

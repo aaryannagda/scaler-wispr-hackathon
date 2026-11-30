@@ -38,6 +38,8 @@ For a live meeting press **नई सभा शुरू करें**, hold th
 
 Every voice step also has buttons and a "⌨ टाइप करें" box, so the flow still works where the microphone is blocked.
 
+The **कैसे काम करता है · How it works** tab in the app explains the flow, every voice command, the decision-card colours, how messy speech is handled, which engines and keys are active, and what is simulated.
+
 ## The voice flow
 
 | Step | Person says | App says / does |
