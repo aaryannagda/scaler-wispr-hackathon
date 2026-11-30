@@ -84,6 +84,9 @@ test('answers: yes, no, dialect, correction, remove, split', () => {
   assert.equal(c.intent, 'correction');
   assert.deepEqual(c.correction, { wrong: 'राम प्यारे', right: 'राम प्रसाद' });
   assert.equal(classifyAnswer('').intent, 'unclear');
+  assert.equal(classifyAnswer('बाद में').intent, 'skip');
+  assert.equal(classifyAnswer('अभी नहीं, बाद में देखेंगे').intent, 'skip');
+  assert.equal(classifyAnswer('baad mein').intent, 'skip');
 });
 
 test('corrections update the right name or the scheme', () => {

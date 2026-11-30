@@ -1067,7 +1067,7 @@ async function confirmDecision(d) {
       }
       case 'no': {
         const r2 = await ask('क्या ग़लत है? सही बात बोलिए।', ['skip']);
-        if (r2.source === 'button' && r2.value === 'skip') {
+        if ((r2.source === 'button' && r2.value === 'skip') || (r2.text && H.classifyAnswer(r2.text).intent === 'skip')) {
           d.status = 'pending';
           renderDecisions();
           await mouth.speak('ठीक है, इसे बाद के लिए रखा।');

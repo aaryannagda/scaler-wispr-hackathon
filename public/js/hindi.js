@@ -421,14 +421,16 @@ const NO = new Set(['नहीं', 'नही', 'ना', 'नइ', 'नाह�
 const FILLER = new Set(['है', 'हैं', 'था', 'थी', 'जी', 'भाई', 'साहब', 'सर', 'अरे', 'तो', 'वो', 'यह', 'ये', 'बस',
   'बोलिए', 'बोलो', 'नाम', 'hai', 'bhai', 'sir', 'to', 'yeh', 'ye', 'bas'].map(normalize));
 const REMOVE_RE = /(हटा|काट दो|नहीं हुआ|नही हुआ|nahi hua|hatao|cancel|रद्द)/;
+const SKIP_RE = /(बाद में|बाद मे|अगली सभा|baad me|baad mein|later|skip)/;
 
 /**
  * Classify a spoken reply to "क्या यह सही है? हाँ या नहीं बोलिए।"
- * → {intent: 'yes'|'no'|'remove'|'correction'|'conflict'|'unclear', correction?: {wrong, right}}
+ * → {intent: 'yes'|'no'|'remove'|'skip'|'correction'|'conflict'|'unclear', correction?: {wrong, right}}
  */
 export function classifyAnswer(text) {
   const t = normalize(text);
   if (!t) return { intent: 'unclear' };
+  if (SKIP_RE.test(t)) return { intent: 'skip' };
   if (REMOVE_RE.test(t)) return { intent: 'remove' };
   const toks = t.split(' ');
   const noIdx = toks.findIndex((w) => NO.has(w));
