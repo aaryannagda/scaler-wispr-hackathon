@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   normalize, similarity, findNames, detectSpeaker, extractFromSegment, classifyAnswer,
   matchCommand, applyCorrection, resolveChoice, readbackText, answerQuestion, summaryText, dedupeKey,
+  extractDecisionsRules, isDuplicate,
 } from '../public/js/hindi.js';
 
 const village = JSON.parse(readFileSync(new URL('../seed/village.json', import.meta.url), 'utf8'));
@@ -111,4 +112,45 @@ test('read-back, summary and villager answers', () => {
   assert.match(answerQuestion('मैं कमला देवी बोल रही हूँ, मेरे आवास का क्या हुआ?', sabha, R, village), /कमला देवी जी, .* आपका नाम प्रधानमंत्री आवास सूची में जोड़ा गया/);
   assert.match(answerQuestion('मेरा नाम रहीम खान है, मेरा क्या हुआ', sabha, R, village), /रहीम खान जी, .*कोई फ़ैसला नहीं हुआ/);
   assert.equal(dedupeKey(d), dedupeKey({ ...d }));
+});
+
+// Decisions said in plain words, as two real test meetings were transcribed by Chrome (hi-IN).
+function meeting(lines) {
+  let speaker = '';
+  const segs = [];
+  const found = [];
+  lines.forEach((text, i) => {
+    speaker = detectSpeaker(text, R) || speaker;
+    const s = { id: `s${i + 1}`, text, speaker };
+    for (const d of extractDecisionsRules([s], R, segs.slice(-6))) if (!isDuplicate(d, found)) found.push(d);
+    segs.push(s);
+  });
+  return found;
+}
+
+test('plain-words decision: a proposal confirmed with "पक्का कर देते हैं", restated later', () => {
+  const found = meeting([
+    'पानी की टंकी अभी थोड़ी खराब चल रही है।', 'उसको सही करवाना पड़ेगा।', 'क्या करना है भाई फिर?',
+    'मैं फूल सिंह बोल रहा हूँ।', 'मेरे हिसाब से तो ये होना चाहिए की भाई।', 'कल ही टंकी को ठीक करा दें। हम तो बेहतर।',
+    'ठीक है, मैं हरि सिंह बोल रहा हूँ तो ठीक है फिर इसको हम।', 'पक्का कर देते हैं।',
+    'यही फैसला हुआ कि कल तक टंकी ठीक करा देंगे।', 'ठीक है, सभा समाप्त।',
+  ]);
+  assert.equal(found.length, 1, 'the restatement is the same decision');
+  assert.equal(found[0].action, 'other');
+  assert.equal(found[0].title, 'कल ही टंकी को ठीक करा दें');
+  assert.equal(found[0].proposer, 'फूल सिंह');
+});
+
+test('plain-words decision: "पहला फ़ैसला यह है कि" and the content on the next line', () => {
+  const found = meeting(['मेरा फैसला तो ये है कि।', 'पहला फैसला यह है कि।', 'कल तक टंकी ठीक हो जाएगी।', 'इसको फैसले में डाल दो।', 'पहला फैसला।']);
+  assert.deepEqual(found.map((d) => d.title), ['कल तक टंकी ठीक हो जाएगी']);
+  assert.deepEqual(meeting(['यह तय हुआ कि स्कूल की दीवार बनेगी']).map((d) => d.title), ['स्कूल की दीवार बनेगी']);
+  assert.deepEqual(meeting(['स्कूल में नया शौचालय बनेगा, यह फ़ैसला हुआ']).map((d) => d.title), ['स्कूल में नया शौचालय बनेगा']);
+});
+
+test('plain-words decision: questions, refusals, commands and look-alikes are not decisions', () => {
+  for (const text of ['फ़ैसले सुनाओ', 'क्या फैसला हुआ?', 'फैसला नहीं हुआ', 'फैसला करो भाई', 'हम तय समय पर आएंगे',
+    'उनका पक्का मकान नहीं है', 'ठीक है, सभा समाप्त।', 'इसे पक्का कर दो', 'इसको मंज़ूर कर दो']) {
+    assert.equal(meeting([text]).length, 0, text);
+  }
 });

@@ -152,7 +152,9 @@ async function api(req, res, url) {
       .slice(0, 50)
       .map((s) => ({ id: String(s.id), text: s.text.slice(0, 2000), speaker: String(s.speaker || '').slice(0, 80), lowConfidence: Boolean(s.lowConfidence) }));
     if (!segments.length) return send(res, 200, { engine: 'none', decisions: [] });
-    const context = Array.isArray(body.context) ? body.context.slice(-8) : [];
+    const context = (Array.isArray(body.context) ? body.context.slice(-8) : [])
+      .filter((s) => s && typeof s.text === 'string')
+      .map((s) => ({ id: String(s.id), text: s.text.slice(0, 2000), speaker: String(s.speaker || '').slice(0, 80), lowConfidence: Boolean(s.lowConfidence) }));
     const existing = Array.isArray(body.existing) ? body.existing.slice(-100) : [];
 
     if (claudeStatus().keySet) {
@@ -162,10 +164,10 @@ async function api(req, res, url) {
       } catch (err) {
         const warning = describeClaudeError(err);
         console.warn('[extract] Claude failed, using rules:', warning);
-        return send(res, 200, { engine: 'rules', warning, decisions: extractDecisionsRules(segments, village.register) });
+        return send(res, 200, { engine: 'rules', warning, decisions: extractDecisionsRules(segments, village.register, context) });
       }
     }
-    return send(res, 200, { engine: 'rules', decisions: extractDecisionsRules(segments, village.register) });
+    return send(res, 200, { engine: 'rules', decisions: extractDecisionsRules(segments, village.register, context) });
   }
 
   return send(res, 404, { error: 'Not found' });

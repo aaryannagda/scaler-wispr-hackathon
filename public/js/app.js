@@ -133,6 +133,7 @@ async function newSabha(demo) {
   try {
     const s = await api('/api/sabhas', { method: 'POST', body: { demo } });
     state.sabha = s;
+    state.live.speaker = ''; // don't carry the last speaker over from the previous sabha
     state.pendingDemo = demo;
     location.hash = `#/live/${s.id}`;
   } catch { toast('सर्वर से जुड़ नहीं पाए · Could not reach the server'); }
@@ -350,6 +351,17 @@ const flowSteps = (panchayat) => [
 ];
 
 const COMMANDS = [
+  {
+    hi: 'फ़ैसला कैसे बोलें', en: 'Saying a decision, no need to hold',
+    rows: [
+      ['यही फ़ैसला हुआ कि कल तक टंकी ठीक करा देंगे', 'Any decision in plain words'],
+      ['पहला फ़ैसला यह है कि … (रुककर) … कल तक टंकी ठीक होगी', 'An announced decision, even after a pause'],
+      ['इसे पक्का कर दो', 'Makes the proposal just made a decision'],
+      ['कमला देवी का नाम आवास सूची में जोड़ो', 'Add a name to a scheme list (or “… से हटाओ”)'],
+      ['हैंडपंप की मरम्मत का काम मंज़ूर करो', 'Approve a work'],
+    ],
+    note: 'Just talk normally. The same decision said twice makes one card.',
+  },
   {
     hi: 'माइक दबाकर', en: 'Hold the mic',
     rows: [['सभा शुरू', 'Start the meeting'], ['फ़ैसले सुनाओ', 'Read the decisions back'], ['सभा समाप्त', 'Close and open the minutes'], ['गाँव को भेजो', 'Call every household (from the minutes)']],
@@ -787,7 +799,7 @@ async function flushExtraction() {
     });
   } catch {
     // Server unreachable: the same Hindi rules run right here in the browser.
-    res = { engine: 'rules', decisions: H.extractDecisionsRules(batch, state.register) };
+    res = { engine: 'rules', decisions: H.extractDecisionsRules(batch.map(pick), state.register, context) };
   }
   if (res.warning) addBanner('claude', `🤖 Claude: ${esc(res.warning)}. बिल्ट-इन हिंदी नियमों से काम चल रहा है। <span class="en">Falling back to built-in Hindi rules.</span>`, 'warn');
   else clearBanner('claude');
@@ -797,12 +809,9 @@ async function flushExtraction() {
 function mergeDecisions(list) {
   const s = state.sabha;
   if (!s) return;
-  const keys = new Set(s.decisions.map(H.dedupeKey));
   let added = 0;
   for (const d of list) {
-    const key = H.dedupeKey(d);
-    if (keys.has(key)) continue;
-    keys.add(key);
+    if (H.isDuplicate(d, s.decisions)) continue; // the same decision restated in other words
     s.decisions.push({
       ...d,
       id: `d${s.decisions.length + 1}`,

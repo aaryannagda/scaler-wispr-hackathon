@@ -176,9 +176,9 @@ function detectScheme(t) {
   return 'other';
 }
 
-/** Split into sentences (if STT gave punctuation) and keep the ones that carry a decision. */
+/** Split into sentences (if STT gave punctuation), keeping each sentence's own end mark. */
 function decisionSentences(text) {
-  const parts = String(text).split(/[।.!?\n]+/).map((s) => s.trim()).filter(Boolean);
+  const parts = (String(text).match(/[^।.!?\n]+[।.!?]*/g) || []).map((s) => s.trim()).filter((s) => normalize(s));
   return parts.length ? parts : [String(text)];
 }
 
@@ -216,46 +216,176 @@ function unknownNamesBefore(t) {
   return words.join(' ').split(/\s(?:और|aur)\s/).map((s) => s.trim()).filter((s) => s && s.split(' ').length <= 3);
 }
 
+// Words that carry no meaning of their own, for judging whether a sentence actually says something.
+const LIGHT = new Set(`है हैं था थी थे जी भाई साहब सर अरे तो वो यह ये यही वही बस हम हमने अपन आप मैं मेरा मेरी मेरे
+  हमारा हमारी हमार इस इसे इसको इसका उस उसे उसको उसका फिर भी कर करो करें करेंगे करते दो दें देते देंगे दिया
+  दीजिए हो होगा होगी गया गई रहा रही रहे में को का की के से पर तक ही और कि अब अभी चलो अच्छा हां हा ठीक
+  पहला दूसरा तीसरा अगला एक बात वाला वाली
+  ok okay hai to ye yeh hum aap ki ka ke ko me mein se par bhi kar do`.split(/\s+/).filter(Boolean).map(normalize));
+
+/** How many meaningful words a sentence has ("फिर इसको हम" has none, "कल तक टंकी ठीक हो जाएगी" has three). */
+function contentWords(text) {
+  return normalize(text).split(' ').filter((w) => w.length > 1 && !LIGHT.has(w)).length;
+}
+
+/** A decision title from spoken words: drop the speaker intro and leading "ठीक है, तो, हाँ…". */
+function tidy(text) {
+  let s = String(text || '').normalize('NFC');
+  s = s.replace(/(?:मैं|मै)\s+.{2,40}?\s+बोल\s*(?:रहा|रही|रहे)(?:\s*हूँ|\s*हूं)?[,।]?\s*/u, '');
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(/^[\s,।.!?]+/u, '')
+      .replace(/^(?:ठीक\s+है|हाँ|हां|तो|अच्छा|चलो|भाई|जी|और|फिर|बस|ok|okay)(?=[\s,।.!?]|$)/iu, '');
+  } while (s !== prev);
+  s = s.replace(/[\s,।.!?]+$/u, '').replace(/\s+/g, ' ').trim();
+  return s.length > 90 ? s.slice(0, 88) + '…' : s;
+}
+
+// ---- decisions said in plain words ----
+// Real meetings rarely use list or scheme wording. People say "यही फ़ैसला हुआ कि कल तक टंकी ठीक करा देंगे",
+// announce "पहला फ़ैसला यह है कि" and finish the sentence after a pause (speech engines cut it into two lines),
+// or confirm the proposal just made: "इसे पक्का कर दो", "इसको फ़ैसले में डाल दो".
+
+const DECIDE_WORD = '(?:फ़?ैसल[ाे]|निर्णय|faisl[ae]|nirnay|decision|(?:तय|tay)(?=[\\s,]+(?:हुआ|हुई|हो|किया|कर|है|रहा|hua|ho|kiya|kar|hai)))';
+const GLUE = 'तो|यह|ये|यही|वही|है|हैं|हुआ|हुई|हो|गया|गई|किया|लिया|में|पर|का|के|को|डाल|डालो|डालें|दो|दें|दीजिए|कर|करो|करें|दिया|रहा|रही|सब|सबका|hua|hai|ye|yeh|to|kiya|liya|ho|gaya|mein|me|kar|karo|do|dal|dalo';
+// Everything up to and including "… फ़ैसला (यह है / हुआ) कि"; group 1 is whatever was said before the marker.
+const LEAD_RE = new RegExp(`^(.*?)${DECIDE_WORD}(?:[\\s,]+(?:${GLUE})(?=[\\s,।.!?]|$))*[\\s,]*(?:(?:कि|की|ki|that)(?=[\\s,।.!?]|$))?[\\s,]*`, 'iu');
+// "पहला फ़ैसला यह है कि" / "मेरा फ़ैसला तो ये है कि" / "पहला फ़ैसला": the content follows in the next line.
+const HEADER_END_RE = /(?:[\s,](?:कि|की|ki|that)|(?:यह|ये|yeh?)\s+(?:है|hai)|फ़?ैसल[ाे]|निर्णय|faisl[ae])$/iu;
+const CONFIRM_RE = /(पक्का\s+(?:कर|हो)|फाइनल|final|pakka\s+(?:kar|ho)|लिख\s+(?:लो|लीजिए|दो|लिया)|likh\s+lo)/;
+const CONFIRM_TAIL_RE = /(?:[\s,]+(?:को|भी))*[\s,]*(?:पक्का|फ़?ाइनल|final|pakka|लिख)(?:[\s,].*)?$/iu;
+const NOT_DECIDED_RE = /((नहीं|नही|ना|nahi|nahin)\s+(हुआ|हुई|होगा|लिया|hua|hoga))|कोई\s+(फैसला|निर्णय)|(फैसला|निर्णय)\s+(करना|करेंगे|करें|करो|लेना|लेंगे|बाकी)/;
+const QUESTION_RE = /(^|\s)(क्या|कौन|कब|कैसे|कहां|क्यों|kya|kaun|kab|kaise)(\s|$)/;
+const CMD_PHRASE_RE = /(फैसले|faisle)\s+(सुनाओ|सुनाइए|सुना|sunao)|सभा\s+(शुरू|शुरु|समाप्त|खत्म)|(गांव|गाव)\s+को\s+भेज/;
+
+const isQuestion = (sentence, t) => /\?\s*$/.test(sentence) || QUESTION_RE.test(t);
+
+/**
+ * A sentence that states a decision without list or scheme wording.
+ * Returns {kind: 'full', title} | {kind: 'header'} (content comes next) | {kind: 'refer'} (the proposal just made) | null.
+ */
+function plainDecision(sentence) {
+  const s = String(sentence || '').normalize('NFC').trim();
+  const t = normalize(s).replace(INTRO_RE, ' ').trim();
+  if (!t || isQuestion(s, t) || NOT_DECIDED_RE.test(t) || CMD_PHRASE_RE.test(t)) return null;
+  const m = s.match(LEAD_RE);
+  if (m) {
+    const after = tidy(s.slice(m[0].length));
+    if (contentWords(after) >= 2) return { kind: 'full', title: after };
+    const before = tidy(m[1].trim().replace(/[\s,]+(?:यह|ये|यही|वही)$/u, ''));
+    if (contentWords(before) >= 2) return { kind: 'full', title: before };
+    return { kind: HEADER_END_RE.test(s.replace(/[\s।.!,]+$/u, '')) ? 'header' : 'refer' };
+  }
+  if (CONFIRM_RE.test(t) || RX.approve.test(t)) {
+    const rest = t.replace(CONFIRM_RE, ' ').replace(RX.approve, ' ');
+    if (contentWords(rest) < 2) return { kind: 'refer' };
+    if (CONFIRM_RE.test(t)) return { kind: 'full', title: tidy(s.replace(CONFIRM_TAIL_RE, '')) };
+  }
+  return null;
+}
+
+/** Decisions in list/scheme wording: add or remove names, approve a work. */
+function ruleDecision(sentence, t, segment, register) {
+  let action = null;
+  if (RX.name.test(t) && RX.add.test(t)) action = 'add_name';
+  else if (RX.name.test(t) && RX.remove.test(t)) action = 'remove_name';
+  else if (RX.approve.test(t) && RX.work.test(t)) action = 'approve_work';
+  else if (RX.approve.test(t) && contentWords(cleanTitle(sentence)) >= 2) action = 'other';
+  if (!action) return null;
+
+  const proposer = findProposer(t, register, segment.speaker);
+  const clause = t.includes(' कि ') ? t.slice(t.indexOf(' कि ') + 4) : t;
+  let names = [];
+  if (action === 'add_name' || action === 'remove_name') {
+    names = findNames(clause, register, { exclude: [...proposer.names, segment.speaker] });
+    if (!names.length) names = unknownNamesBefore(clause).map((h) => matchOneName(h, register));
+  }
+  return {
+    action,
+    scheme: detectScheme(t),
+    title: action === 'approve_work' || action === 'other' ? cleanTitle(sentence) : '',
+    names,
+    proposer: proposer.name,
+    segmentId: segment.id,
+    quote: sentence.trim(),
+    confidence: names.some((n) => n.status !== 'exact') ? 0.6 : 0.85,
+    engine: 'rules',
+  };
+}
+
+function plainOther(title, segment, proposer, quote) {
+  return {
+    action: 'other', scheme: detectScheme(normalize(title)), title, names: [], proposer: proposer || '',
+    segmentId: segment.id, quote: String(quote).trim(), confidence: 0.7, engine: 'rules',
+  };
+}
+
+/** The previous line ended with "पहला फ़ैसला यह है कि", so this line carries the decision. */
+function endsWithHeader(prev) {
+  if (!prev || prev.lowConfidence || !prev.text) return false;
+  return plainDecision(decisionSentences(prev.text).at(-1))?.kind === 'header';
+}
+
+/** "इसे पक्का कर दो" points at the proposal just made: the latest line that says something. */
+function findReferent(lines, register) {
+  for (const seg of lines.slice(-4).reverse()) {
+    if (!seg?.text || seg.lowConfidence) continue;
+    for (const sentence of decisionSentences(seg.text).reverse()) {
+      const t = normalize(sentence).replace(INTRO_RE, ' ').trim();
+      if (!t || isQuestion(sentence, t) || CMD_PHRASE_RE.test(t)) continue;
+      if (ruleDecision(sentence, t, seg, register) || plainDecision(sentence)) return null; // already its own decision
+      const title = tidy(sentence);
+      if (contentWords(title) >= 3) return { title, sentence, segment: seg };
+    }
+  }
+  return null;
+}
+
 /**
  * Rule-based decision finder for one transcript segment.
- * segment: {id, text, speaker, confidence}
+ * segment: {id, text, speaker, lowConfidence}; history: the lines said just before it, oldest first.
  */
-export function extractFromSegment(segment, register) {
+export function extractFromSegment(segment, register, history = []) {
   if (segment.lowConfidence) return [];
   const out = [];
-  for (const sentence of decisionSentences(segment.text)) {
+  const sentences = decisionSentences(segment.text);
+  let headerOpen = endsWithHeader(history.at(-1));
+  sentences.forEach((sentence, i) => {
     const t = normalize(sentence).replace(INTRO_RE, ' ').trim();
-    let action = null;
-    if (RX.name.test(t) && RX.add.test(t)) action = 'add_name';
-    else if (RX.name.test(t) && RX.remove.test(t)) action = 'remove_name';
-    else if (RX.approve.test(t) && RX.work.test(t)) action = 'approve_work';
-    else if (RX.approve.test(t) && t.split(' ').length >= 4) action = 'other';
-    if (!action) continue;
-
-    const proposer = findProposer(t, register, segment.speaker);
-    const clause = t.includes(' कि ') ? t.slice(t.indexOf(' कि ') + 4) : t;
-    let names = [];
-    if (action === 'add_name' || action === 'remove_name') {
-      names = findNames(clause, register, { exclude: [...proposer.names, segment.speaker] });
-      if (!names.length) names = unknownNamesBefore(clause).map((h) => matchOneName(h, register));
+    const ruled = ruleDecision(sentence, t, segment, register);
+    if (ruled) { out.push(ruled); headerOpen = false; return; }
+    const plain = plainDecision(sentence);
+    if (!plain) {
+      if (!headerOpen || isQuestion(sentence, t) || CMD_PHRASE_RE.test(t)) return;
+      const title = tidy(sentence);
+      if (contentWords(title) < 2) return;
+      out.push(plainOther(title, segment, segment.speaker, sentence));
+      headerOpen = false;
+      return;
     }
-    out.push({
-      action,
-      scheme: detectScheme(t),
-      title: action === 'approve_work' || action === 'other' ? cleanTitle(sentence) : '',
-      names,
-      proposer: proposer.name,
-      segmentId: segment.id,
-      quote: sentence.trim(),
-      confidence: names.some((n) => n.status !== 'exact') ? 0.6 : 0.85,
-      engine: 'rules',
-    });
-  }
+    if (plain.kind === 'header') { headerOpen = true; return; }
+    headerOpen = false;
+    if (plain.kind === 'full') {
+      out.push(plainOther(plain.title, segment, findProposer(t, register, segment.speaker).name, sentence));
+      return;
+    }
+    const before = { ...segment, text: sentences.slice(0, i).join(' ') };
+    const ref = findReferent([...history, before], register);
+    if (ref) out.push(plainOther(ref.title, ref.segment, ref.segment.speaker || segment.speaker, ref.sentence));
+  });
   return out;
 }
 
-export function extractDecisionsRules(segments, register) {
-  return segments.flatMap((s) => extractFromSegment(s, register));
+/** segments: new lines in spoken order; context: the lines said just before them. */
+export function extractDecisionsRules(segments, register, context = []) {
+  const history = [...context];
+  const out = [];
+  for (const s of segments) {
+    out.push(...extractFromSegment(s, register, history));
+    history.push(s);
+  }
+  return out;
 }
 
 /** Same decision heard twice (e.g. repeated by the sarpanch) should not create two cards. */
@@ -263,6 +393,24 @@ export function dedupeKey(d) {
   const names = (d.names || []).map((n) => phoneticKey(n.name)).sort().join('+');
   const title = d.action === 'approve_work' || d.action === 'other' ? phoneticKey(d.title).slice(0, 24) : '';
   return [d.action, d.scheme, names, title].join('|');
+}
+
+const titleWords = (s) => new Set(normalize(s).split(' ').filter((w) => w.length > 1 && !LIGHT.has(w)).map(phoneticKey));
+
+/** True when `d` restates a decision already in `existing`, even in different words. */
+export function isDuplicate(d, existing) {
+  const key = dedupeKey(d);
+  const free = (x) => x.action === 'approve_work' || x.action === 'other';
+  return existing.some((e) => {
+    if (dedupeKey(e) === key) return true;
+    if (!free(d) || !free(e)) return false;
+    const a = titleWords(d.title), b = titleWords(e.title);
+    const small = Math.min(a.size, b.size);
+    if (small < 2) return false;
+    let common = 0;
+    a.forEach((w) => { if (b.has(w)) common++; });
+    return common / small >= 0.75;
+  });
 }
 
 // ---------- answers during read-back ----------

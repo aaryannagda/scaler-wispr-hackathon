@@ -199,7 +199,7 @@ h2.section small { font-size: 14px; margin-left: 6px; }
 .say { display: inline-block; margin: 4px 0 2px; padding: 2px 12px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-weight: 600; font-size: 16px; }
 .say.quiet { background: var(--surface-2); color: var(--muted); }
 
-.cmd-groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+.cmd-groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); align-items: start; }
 .cmd-group dl { margin: 0; }
 .cmd { padding: 8px 0; border-top: 1px solid var(--line); }
 .cmd dt { font-weight: 600; color: var(--brand); }
